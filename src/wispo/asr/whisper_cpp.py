@@ -60,7 +60,9 @@ def _ensure_intel_runtime() -> None:
     os.environ["LD_LIBRARY_PATH"] = ":".join([*missing, *current])
     # orig_argv is the real command line. sys.argv drops the text of `python -c`,
     # so restarting from sys.argv would come back as `python -c` with no program.
-    os.execv(sys.orig_argv[0], sys.orig_argv)
+    # sys.executable is an absolute path even when invoked as bare `python3`.
+    executable = sys.executable or sys.orig_argv[0]
+    os.execvp(executable, sys.orig_argv)
 
 
 _ensure_intel_runtime()
