@@ -2756,7 +2756,7 @@ class SettingsApp:
         from gi.repository import GLib
         import wispo
 
-        current_ver_str = getattr(wispo, "__version__", "0.1.0").lstrip("v")
+        current_ver_str = getattr(wispo, "__version__", "0.2.0").lstrip("v")
         repo = "Master-Faraz/Wispo"
         api_url = f"https://api.github.com/repos/{repo}/releases/latest"
         headers = {

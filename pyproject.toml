@@ -1,6 +1,6 @@
 [project]
 name = "wispo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Wispo - Local offline speech transcription"
 readme = "README.md"
 authors = [

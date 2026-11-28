@@ -17,7 +17,7 @@ cd "${ROOT_DIR}"
 # 1. Extract version from pyproject.toml
 VERSION=$(grep -m 1 '^version = ' pyproject.toml | cut -d '"' -f 2)
 if [ -z "${VERSION}" ]; then
-    VERSION="0.1.0"
+    VERSION="0.2.0"
 fi
 
 echo "======================================================================"

@@ -298,7 +298,7 @@ def update_main(argv: list[str] | None = None) -> int:
     import urllib.request
     from importlib.metadata import version as get_pkg_version
 
-    current_version = "0.1.0"
+    current_version = "0.2.0"
     try:
         current_version = get_pkg_version("wispo")
     except Exception:
@@ -366,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     if args_list[0] in ("-v", "--version", "version"):
         from importlib.metadata import version as get_pkg_version
 
-        ver = "0.1.0"
+        ver = "0.2.0"
         try:
             ver = get_pkg_version("wispo")
         except Exception:
