@@ -214,51 +214,70 @@ def _listen(
             status.set_state("processing")
         logging.info("loading and warming up the model")
 
-        stop_ticker = threading.Event()
+        if app.engine.model_path.is_file():
+            stop_ticker = threading.Event()
 
-        def _progress_ticker():
-            stages = [
-                (25, 1.2, "Loading Model...", "Reading weights into memory"),
-                (45, 2.0, "Compiling GPU Shaders...", "Initializing Level Zero backend"),
-                (65, 2.5, "Compiling GPU Shaders...", "JIT-compiling SYCL kernels"),
-                (82, 2.0, "Warming Up Pipeline...", "Running dummy inference pass"),
-                (94, 1.5, "Priming Audio Pipeline...", "Testing microphone capture"),
-            ]
-            pct = 10
+            def _progress_ticker():
+                stages = [
+                    (25, 1.2, "Loading Model...", "Reading weights into memory"),
+                    (45, 2.0, "Compiling GPU Shaders...", "Initializing Level Zero backend"),
+                    (65, 2.5, "Compiling GPU Shaders...", "JIT-compiling SYCL kernels"),
+                    (82, 2.0, "Warming Up Pipeline...", "Running dummy inference pass"),
+                    (94, 1.5, "Priming Audio Pipeline...", "Testing microphone capture"),
+                ]
+                pct = 10
+                if settings is not None:
+                    settings.set_loading_progress(pct, "Starting Engine...", "Initializing runtime")
+                for target_pct, duration, title, subtitle in stages:
+                    steps = 10
+                    step_sleep = duration / steps
+                    increment = (target_pct - pct) / steps
+                    for _ in range(steps):
+                        if stop_ticker.is_set():
+                            return
+                        pct += increment
+                        if settings is not None:
+                            settings.set_loading_progress(int(pct), title, subtitle)
+                        time.sleep(step_sleep)
+
+            ticker_thread = threading.Thread(target=_progress_ticker, daemon=True, name="startup-progress")
+            ticker_thread.start()
+
+            try:
+                app.load_model(warmup=True)
+            except FileNotFoundError as exc:
+                logging.warning("model not found at startup (%s); waiting for download in Settings", exc)
+            finally:
+                stop_ticker.set()
+                ticker_thread.join(timeout=0.5)
+        else:
+            logging.warning(
+                "model not found at startup (%s); waiting for download in Settings",
+                app.engine.model_path,
+            )
+
+        if app.engine.loaded:
             if settings is not None:
-                settings.set_loading_progress(pct, "Starting Engine...", "Initializing runtime")
-            for target_pct, duration, title, subtitle in stages:
-                steps = 10
-                step_sleep = duration / steps
-                increment = (target_pct - pct) / steps
-                for _ in range(steps):
-                    if stop_ticker.is_set():
-                        return
-                    pct += increment
-                    if settings is not None:
-                        settings.set_loading_progress(int(pct), title, subtitle)
-                    time.sleep(step_sleep)
+                settings.set_loading_progress(100, "Engine Ready", f"{app.device.name} • {config.asr.model}")
+                time.sleep(0.15)
+                settings.set_model_loaded(f"{app.device.name} • {config.asr.model}")
 
-        ticker_thread = threading.Thread(target=_progress_ticker, daemon=True, name="startup-progress")
-        ticker_thread.start()
-
-        try:
-            app.load_model(warmup=True)
-        finally:
-            stop_ticker.set()
-            ticker_thread.join(timeout=0.5)
-
-        if settings is not None:
-            settings.set_loading_progress(100, "Engine Ready", f"{app.device.name} • {config.asr.model}")
-            time.sleep(0.15)
-            settings.set_model_loaded(f"{app.device.name} • {config.asr.model}")
-
-        logging.info(
-            "model %s on %s (%s)",
-            config.asr.model,
-            app.device.name,
-            app.device.label,
-        )
+            logging.info(
+                "model %s on %s (%s)",
+                config.asr.model,
+                app.device.name,
+                app.device.label,
+            )
+        elif settings is not None:
+            settings.set_loading_progress(
+                0,
+                "No Model Downloaded",
+                "Download a model & click Save",
+            )
+            settings._idle(
+                settings._status_label.set_markup,
+                "<span font_size='8.5pt' color='#fbbf24'>● No model downloaded — download one in the Model tab and click Save.</span>",
+            )
         hold = HoldChord(config.hotkey.keys)
         hold.start()
         if status is not None:
@@ -277,6 +296,7 @@ def _listen(
                             status.set_state("idle")
                         if hud is not None:
                             hud.finish()
+                    was_loaded = app.engine.loaded
                     try:
                         app.capture.stop()
                     except Exception:
@@ -293,17 +313,18 @@ def _listen(
                         hold.reset()
                     if stop_event.is_set():
                         break
-                    logging.info("system resumed from suspend; reinitializing ASR engine")
-                    try:
-                        app.reload_model(
-                            model_name=config.asr.model,
-                            model_path=config.resolve(config.asr.model_path),
-                        )
-                        if settings is not None:
-                            settings.set_model_loaded(f"{app.device.name} • {config.asr.model}")
-                        logging.info("ASR engine reinitialized successfully")
-                    except Exception:
-                        logging.exception("failed to reinitialize ASR engine after resume")
+                    if was_loaded:
+                        logging.info("system resumed from suspend; reinitializing ASR engine")
+                        try:
+                            app.reload_model(
+                                model_name=config.asr.model,
+                                model_path=config.resolve(config.asr.model_path),
+                            )
+                            if settings is not None:
+                                settings.set_model_loaded(f"{app.device.name} • {config.asr.model}")
+                            logging.info("ASR engine reinitialized successfully")
+                        except Exception:
+                            logging.exception("failed to reinitialize ASR engine after resume")
                     logging.info("resumed from system suspend; listener ready")
                     continue
 
@@ -371,9 +392,10 @@ def _listen(
                             except Exception:
                                 logging.exception("failed to update hotkey chord")
 
-                        # 5. Model update
+                        # 5. Model update (also handles initial load after downloading a missing default model)
                         if (
-                            new_config.asr.model != config.asr.model
+                            not app.engine.loaded
+                            or new_config.asr.model != config.asr.model
                             or new_config.asr.model_path != config.asr.model_path
                         ):
                             if status is not None:
@@ -404,7 +426,9 @@ def _listen(
                                     status.set_state("idle")
 
                         config = new_config
-                if hold.held.is_set():
+                if not app.engine.loaded:
+                    time.sleep(0.05)
+                elif hold.held.is_set():
                     if not recording:
                         logging.info("hotkey down: recording started")
                         app.start_recording()

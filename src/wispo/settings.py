@@ -3755,7 +3755,7 @@ class SettingsApp:
         if self._on_save_config is not None:
             self._on_save_config(new_config)
 
-        if old_model != model:
+        if old_model != model or self._engine_state != "ready":
             self.set_loading_progress(10, "Reloading Model...", f"Switching to {model}")
             self._status_label.set_markup(
                 "<span font_size='8.5pt' font_weight='700' color='#a5b4fc'>● Settings saved. Reloading model...</span>"
